@@ -12,7 +12,16 @@ import {
 import FileUploader from '@/components/ui/FileUploader'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/utils'
-import { uploadDocument } from '@/api/lightrag'
+import { uploadDocument, type UploadOptions, type UploadIngestMode } from '@/api/lightrag'
+
+import Input from '@/components/ui/Input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/Select'
 
 import { UploadIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +36,9 @@ export default function UploadDocumentsDialog({ onDocumentsUploaded }: UploadDoc
   const [isUploading, setIsUploading] = useState(false)
   const [progresses, setProgresses] = useState<Record<string, number>>({})
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({})
+
+  const [ingestMode, setIngestMode] = useState<UploadIngestMode>('kg')
+  const [customDelimiter, setCustomDelimiter] = useState('')
 
   const handleRejectedFiles = useCallback(
     (rejectedFiles: FileRejection[]) => {
@@ -60,6 +72,18 @@ export default function UploadDocumentsDialog({ onDocumentsUploaded }: UploadDoc
     async (filesToUpload: File[]) => {
       setIsUploading(true)
       let hasSuccessfulUpload = false
+
+      // Compute upload options (ingest mode + optional custom delimiter) once for this batch
+      const trimmedDelimiter = customDelimiter.trim()
+      const uploadOptions: UploadOptions =
+        trimmedDelimiter === ''
+          ? { ingestMode }
+          : {
+              ingestMode,
+              splitByCharacter: trimmedDelimiter,
+              // When user specifies a delimiter, split only by this marker
+              splitByCharacterOnly: true
+            }
 
       // Only clear errors for files that are being uploaded, keep errors for rejected files
       setFileErrors(prev => {
@@ -95,7 +119,7 @@ export default function UploadDocumentsDialog({ onDocumentsUploaded }: UploadDoc
               [file.name]: 0
             }))
 
-            const result = await uploadDocument(file, (percentCompleted: number) => {
+            const result = await uploadDocument(file, uploadOptions, (percentCompleted: number) => {
               console.debug(t('documentPanel.uploadDocuments.single.uploading', { name: file.name, percent: percentCompleted }))
               setProgresses((pre) => ({
                 ...pre,
@@ -204,16 +228,58 @@ export default function UploadDocumentsDialog({ onDocumentsUploaded }: UploadDoc
             {t('documentPanel.uploadDocuments.description')}
           </DialogDescription>
         </DialogHeader>
-        <FileUploader
-          maxFileCount={Infinity}
-          maxSize={200 * 1024 * 1024}
-          description={t('documentPanel.uploadDocuments.fileTypes')}
-          onUpload={handleDocumentsUpload}
-          onReject={handleRejectedFiles}
-          progresses={progresses}
-          fileErrors={fileErrors}
-          disabled={isUploading}
-        />
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1">
+              <p className="text-sm font-medium">
+                {t('documentPanel.uploadDocuments.ingestMode.label')}
+              </p>
+              <Select
+                value={ingestMode}
+                onValueChange={(value) => setIngestMode(value as UploadIngestMode)}
+                disabled={isUploading}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder={t('documentPanel.uploadDocuments.ingestMode.placeholder')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="kg">
+                    {t('documentPanel.uploadDocuments.ingestMode.kg')}
+                  </SelectItem>
+                  <SelectItem value="naive">
+                    {t('documentPanel.uploadDocuments.ingestMode.naive')}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">
+                {t('documentPanel.uploadDocuments.chunking.delimiterLabel')}
+              </p>
+              <Input
+                className="mt-1"
+                placeholder={t('documentPanel.uploadDocuments.chunking.customDelimiterPlaceholder')}
+                value={customDelimiter}
+                onChange={(e) => setCustomDelimiter(e.target.value)}
+                disabled={isUploading}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t('documentPanel.uploadDocuments.chunking.delimiterHint')}
+              </p>
+            </div>
+          </div>
+
+          <FileUploader
+            maxFileCount={Infinity}
+            maxSize={200 * 1024 * 1024}
+            description={t('documentPanel.uploadDocuments.fileTypes')}
+            onUpload={handleDocumentsUpload}
+            onReject={handleRejectedFiles}
+            progresses={progresses}
+            fileErrors={fileErrors}
+            disabled={isUploading}
+          />
+        </div>
       </DialogContent>
     </Dialog>
   )

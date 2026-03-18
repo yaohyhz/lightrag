@@ -1372,10 +1372,22 @@ def create_app(args):
     async def get_status(request: Request):
         """Get current system status including WebUI availability"""
         try:
-            workspace = get_workspace_from_request(request)
-            default_workspace = get_default_workspace()
-            if workspace is None:
-                workspace = default_workspace
+            # Determine workspace from request header (or fall back to default)
+            requested_workspace = get_workspace_from_request(request)
+
+            # Ensure LightRAG instance and storages (including pipeline_status)
+            # are initialized for this workspace.
+            # - For default workspace: this is already done at startup.
+            # - For new workspaces: RAGManager will create a new instance and
+            #   call initialize_storages(), which auto-initializes pipeline_status.
+            if requested_workspace is None:
+                rag = await rag_manager.get_rag(None)
+            else:
+                rag = await rag_manager.get_rag(requested_workspace)
+
+            workspace = rag.workspace or get_default_workspace()
+
+            # Read pipeline status for the resolved workspace
             pipeline_status = await get_namespace_data(
                 "pipeline_status", workspace=workspace
             )
@@ -1410,7 +1422,7 @@ def create_app(args):
                     "vector_storage": args.vector_storage,
                     "enable_llm_cache_for_extract": args.enable_llm_cache_for_extract,
                     "enable_llm_cache": args.enable_llm_cache,
-                    "workspace": default_workspace,
+                    "workspace": workspace,
                     "max_graph_nodes": args.max_graph_nodes,
                     # Rerank configuration
                     "enable_rerank": rerank_model_func is not None,

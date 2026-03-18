@@ -1828,6 +1828,15 @@ class LightRAG:
                                         pipeline_status["history_messages"][-5000:]
                                     )
 
+                            # Determine ingest_mode from existing metadata (default: "kg")
+                            ingest_mode = "kg"
+                            if hasattr(status_doc, "metadata") and isinstance(
+                                status_doc.metadata, dict
+                            ):
+                                ingest_mode = status_doc.metadata.get(
+                                    "ingest_mode", "kg"
+                                )
+
                             # Get document content from full_docs
                             content_data = await self.full_docs.get_by_id(doc_id)
                             if not content_data:
@@ -1881,6 +1890,12 @@ class LightRAG:
 
                             # Process document in two stages
                             # Stage 1: Process text chunks and docs (parallel execution)
+                            base_meta = getattr(status_doc, "metadata", {}) or {}
+                            # Preserve existing metadata (including ingest_mode) and add processing_start_time
+                            processing_meta = {
+                                **base_meta,
+                                "processing_start_time": processing_start_time,
+                            }
                             doc_status_task = asyncio.create_task(
                                 self.doc_status.upsert(
                                     {
@@ -1898,9 +1913,7 @@ class LightRAG:
                                             ).isoformat(),
                                             "file_path": file_path,
                                             "track_id": status_doc.track_id,  # Preserve existing track_id
-                                            "metadata": {
-                                                "processing_start_time": processing_start_time
-                                            },
+                                            "metadata": processing_meta,
                                         }
                                     }
                                 )
@@ -1922,6 +1935,49 @@ class LightRAG:
 
                             # Execute first stage tasks
                             await asyncio.gather(*first_stage_tasks)
+
+                            # If ingest_mode is naive, skip KG extraction and graph merge
+                            if ingest_mode == "naive":
+                                processing_end_time = int(time.time())
+                                base_meta_done = getattr(
+                                    status_doc, "metadata", {}
+                                ) or {}
+                                done_meta = {
+                                    **base_meta_done,
+                                    "ingest_mode": ingest_mode,
+                                    "processing_start_time": processing_start_time,
+                                    "processing_end_time": processing_end_time,
+                                }
+                                await self.doc_status.upsert(
+                                    {
+                                        doc_id: {
+                                            "status": DocStatus.PROCESSED,
+                                            "chunks_count": len(chunks),
+                                            "chunks_list": list(chunks.keys()),
+                                            "content_summary": status_doc.content_summary,
+                                            "content_length": status_doc.content_length,
+                                            "created_at": status_doc.created_at,
+                                            "updated_at": datetime.now(
+                                                timezone.utc
+                                            ).isoformat(),
+                                            "file_path": file_path,
+                                            "track_id": status_doc.track_id,
+                                            "metadata": done_meta,
+                                        }
+                                    }
+                                )
+                                await self._insert_done()
+                                async with pipeline_status_lock:
+                                    log_message = (
+                                        f"Completed NAIVE ingest for file "
+                                        f"{current_file_number}/{total_files}: {file_path}"
+                                    )
+                                    logger.info(log_message)
+                                    pipeline_status["latest_message"] = log_message
+                                    pipeline_status["history_messages"].append(
+                                        log_message
+                                    )
+                                return
 
                             # Stage 2: Process entity relation graph (after text_chunks are saved)
                             entity_relation_task = asyncio.create_task(

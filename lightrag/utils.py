@@ -1226,6 +1226,12 @@ def write_json(json_obj, file_name):
               False if direct write succeeded (no reload needed)
     """
     try:
+        # Ensure parent directory exists (important for new workspaces or
+        # when directories are cleaned up between runs).
+        parent_dir = os.path.dirname(file_name)
+        if parent_dir:
+            os.makedirs(parent_dir, exist_ok=True)
+
         # Strategy 1: Fast path - try direct serialization
         with open(file_name, "w", encoding="utf-8") as f:
             json.dump(json_obj, f, indent=2, ensure_ascii=False)

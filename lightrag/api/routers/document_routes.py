@@ -231,6 +231,14 @@ class InsertTextRequest(BaseModel):
         False,
         description="If True, only split by character without further token-based chunking.",
     )
+    ingest_mode: Literal["naive", "kg"] = Field(
+        "kg",
+        description=(
+            "Ingest mode for this text. "
+            "'naive' stores only vector chunks without building knowledge graph; "
+            "'kg' (default) stores both vector chunks and knowledge graph."
+        ),
+    )
 
     @field_validator("text", mode="after")
     @classmethod
@@ -277,6 +285,14 @@ class InsertTextsRequest(BaseModel):
     split_by_character_only: bool = Field(
         False,
         description="If True, only split by character without further token-based chunking.",
+    )
+    ingest_mode: Literal["naive", "kg"] = Field(
+        "kg",
+        description=(
+            "Ingest mode for all texts in this request. "
+            "'naive' stores only vector chunks without building knowledge graph; "
+            "'kg' (default) stores both vector chunks and knowledge graph."
+        ),
     )
 
     @field_validator("texts", mode="after")
@@ -1695,6 +1711,7 @@ async def pipeline_index_file(
     track_id: str = None,
     split_by_character: str | None = None,
     split_by_character_only: bool = False,
+    ingest_mode: str = "kg",
 ):
     """Index a file with track_id
 
@@ -1708,6 +1725,21 @@ async def pipeline_index_file(
             rag, file_path, track_id
         )
         if success:
+            # Annotate ingest_mode in doc_status metadata for this track
+            try:
+                docs = await rag.doc_status.get_docs_by_track_id(returned_track_id)
+                if docs:
+                    updates: dict[str, dict[str, Any]] = {}
+                    for doc_id, status in docs.items():
+                        base_meta = getattr(status, "metadata", {}) or {}
+                        base_meta["ingest_mode"] = ingest_mode
+                        updates[doc_id] = {"metadata": base_meta}
+                    await rag.doc_status.upsert(updates)
+            except Exception as e:
+                logger.error(
+                    f"Failed to set ingest_mode metadata for track {returned_track_id}: {e}"
+                )
+
             await rag.apipeline_process_enqueue_documents(
                 split_by_character=split_by_character,
                 split_by_character_only=split_by_character_only,
@@ -1724,6 +1756,7 @@ async def pipeline_index_files(
     track_id: str = None,
     split_by_character: str | None = None,
     split_by_character_only: bool = False,
+    ingest_mode: str = "kg",
 ):
     """Index multiple files sequentially to avoid high CPU load
 
@@ -1744,9 +1777,27 @@ async def pipeline_index_files(
 
         # Process files sequentially with track_id
         for file_path in sorted_file_paths:
-            success, _ = await pipeline_enqueue_file(rag, file_path, track_id)
+            success, returned_track_id = await pipeline_enqueue_file(
+                rag, file_path, track_id
+            )
             if success:
                 enqueued = True
+                # For each successfully enqueued file, annotate ingest_mode
+                try:
+                    docs = await rag.doc_status.get_docs_by_track_id(
+                        returned_track_id
+                    )
+                    if docs:
+                        updates: dict[str, dict[str, Any]] = {}
+                        for doc_id, status in docs.items():
+                            base_meta = getattr(status, "metadata", {}) or {}
+                            base_meta["ingest_mode"] = ingest_mode
+                            updates[doc_id] = {"metadata": base_meta}
+                        await rag.doc_status.upsert(updates)
+                except Exception as e:
+                    logger.error(
+                        f"Failed to set ingest_mode metadata for track {returned_track_id}: {e}"
+                    )
 
         # Process the queue only if at least one file was successfully enqueued
         if enqueued:
@@ -1766,6 +1817,7 @@ async def pipeline_index_texts(
     track_id: str = None,
     split_by_character: str | None = None,
     split_by_character_only: bool = False,
+    ingest_mode: str = "kg",
 ):
     """Index a list of texts with track_id
 
@@ -1786,9 +1838,25 @@ async def pipeline_index_texts(
     await rag.apipeline_enqueue_documents(
         input=texts, file_paths=file_sources, track_id=track_id
     )
+
+    # Annotate ingest_mode in doc_status metadata for this track
+    try:
+        docs = await rag.doc_status.get_docs_by_track_id(track_id or "")
+        if docs:
+            updates: dict[str, dict[str, Any]] = {}
+            for doc_id, status in docs.items():
+                base_meta = getattr(status, "metadata", {}) or {}
+                base_meta["ingest_mode"] = ingest_mode
+                updates[doc_id] = {"metadata": base_meta}
+            await rag.doc_status.upsert(updates)
+    except Exception as e:
+        logger.error(
+            f"Failed to set ingest_mode metadata for text track {track_id}: {e}"
+        )
+
     await rag.apipeline_process_enqueue_documents(
         split_by_character=split_by_character,
-        split_by_character_only=split_by_character_only
+        split_by_character_only=split_by_character_only,
     )
 
 
@@ -2172,6 +2240,14 @@ def create_document_routes(
             default=False,
             description="If True, only split by character without further token-based chunking.",
         ),
+        ingest_mode: Literal["naive", "kg"] = Form(
+            default="kg",
+            description=(
+                "Ingest mode for this file. "
+                "'naive' stores only vector chunks without building knowledge graph; "
+                "'kg' (default) stores both vector chunks and knowledge graph."
+            ),
+        ),
     ):
         """
         Upload a file to the input directory and index it.
@@ -2336,6 +2412,7 @@ def create_document_routes(
                 track_id,
                 split_by_character,
                 split_by_character_only,
+                ingest_mode,
             )
 
             return InsertResponse(
@@ -2428,6 +2505,7 @@ def create_document_routes(
                 track_id=track_id,
                 split_by_character=request.split_by_character,
                 split_by_character_only=request.split_by_character_only,
+                ingest_mode=request.ingest_mode,
             )
 
             return InsertResponse(
@@ -2525,6 +2603,7 @@ def create_document_routes(
                 track_id=track_id,
                 split_by_character=request.split_by_character,
                 split_by_character_only=request.split_by_character_only,
+                ingest_mode=request.ingest_mode,
             )
 
             return InsertResponse(

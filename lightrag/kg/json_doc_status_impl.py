@@ -107,20 +107,33 @@ class JsonDocStatusStorage(DocStatusStorage):
         result = {}
         async with self._storage_lock:
             for k, v in self._data.items():
-                if v["status"] == status.value:
+                if v.get("status") == status.value:
                     try:
                         # Make a copy of the data to avoid modifying the original
                         data = v.copy()
                         # Remove deprecated content field if it exists
                         data.pop("content", None)
-                        # If file_path is not in data, use document id as file path
-                        if "file_path" not in data:
+
+                        # Ensure required fields exist with safe defaults
+                        if "file_path" not in data or data.get("file_path") is None:
                             data["file_path"] = "no-file-path"
-                        # Ensure new fields exist with default values
-                        if "metadata" not in data:
+                        if "metadata" not in data or data.get("metadata") is None:
                             data["metadata"] = {}
                         if "error_msg" not in data:
                             data["error_msg"] = None
+                        if "content_summary" not in data:
+                            data["content_summary"] = ""
+                        if "content_length" not in data:
+                            data["content_length"] = 0
+                        if "status" not in data:
+                            data["status"] = status
+                        if "created_at" not in data:
+                            data["created_at"] = ""
+                        if "updated_at" not in data:
+                            data["updated_at"] = ""
+                        if "chunks_list" not in data or data.get("chunks_list") is None:
+                            data["chunks_list"] = []
+
                         result[k] = DocProcessingStatus(**data)
                     except KeyError as e:
                         logger.error(
@@ -142,14 +155,27 @@ class JsonDocStatusStorage(DocStatusStorage):
                         data = v.copy()
                         # Remove deprecated content field if it exists
                         data.pop("content", None)
-                        # If file_path is not in data, use document id as file path
-                        if "file_path" not in data:
+
+                        # Ensure required fields exist with safe defaults
+                        if "file_path" not in data or data.get("file_path") is None:
                             data["file_path"] = "no-file-path"
-                        # Ensure new fields exist with default values
-                        if "metadata" not in data:
+                        if "metadata" not in data or data.get("metadata") is None:
                             data["metadata"] = {}
                         if "error_msg" not in data:
                             data["error_msg"] = None
+                        if "content_summary" not in data:
+                            data["content_summary"] = ""
+                        if "content_length" not in data:
+                            data["content_length"] = 0
+                        if "status" not in data:
+                            data["status"] = DocStatus.PENDING
+                        if "created_at" not in data:
+                            data["created_at"] = ""
+                        if "updated_at" not in data:
+                            data["updated_at"] = ""
+                        if "chunks_list" not in data or data.get("chunks_list") is None:
+                            data["chunks_list"] = []
+
                         result[k] = DocProcessingStatus(**data)
                     except KeyError as e:
                         logger.error(
@@ -197,11 +223,30 @@ class JsonDocStatusStorage(DocStatusStorage):
         if self._storage_lock is None:
             raise StorageNotInitializedError("JsonDocStatusStorage")
         async with self._storage_lock:
-            # Ensure chunks_list field exists for new documents
             for doc_id, doc_data in data.items():
-                if "chunks_list" not in doc_data:
-                    doc_data["chunks_list"] = []
-            self._data.update(data)
+                existing = self._data.get(doc_id)
+
+                if existing is not None:
+                    # Merge into existing record instead of overwriting it.
+                    # This is critical for partial updates like metadata-only
+                    # writes (e.g. ingest_mode) so we don't lose required fields
+                    # such as content_summary, status, timestamps, etc.
+                    if not isinstance(existing, dict):
+                        existing = {}
+                    # Update in-place with new fields
+                    existing.update(doc_data)
+
+                    # Ensure chunks_list is always present and not None
+                    if "chunks_list" not in existing or existing.get("chunks_list") is None:
+                        existing["chunks_list"] = []
+
+                    self._data[doc_id] = existing
+                else:
+                    # New record: ensure chunks_list exists
+                    if "chunks_list" not in doc_data or doc_data.get("chunks_list") is None:
+                        doc_data["chunks_list"] = []
+                    self._data[doc_id] = doc_data
+
             await set_all_update_flags(self.namespace, workspace=self.workspace)
 
         await self.index_done_callback()
@@ -273,13 +318,29 @@ class JsonDocStatusStorage(DocStatusStorage):
                 try:
                     # Prepare document data
                     data = doc_data.copy()
+                    # Remove deprecated content field if it exists
                     data.pop("content", None)
-                    if "file_path" not in data:
+
+                    # Ensure required fields exist with safe defaults so that
+                    # legacy or partially-written records do not break pagination.
+                    if "file_path" not in data or data.get("file_path") is None:
                         data["file_path"] = "no-file-path"
-                    if "metadata" not in data:
+                    if "metadata" not in data or data.get("metadata") is None:
                         data["metadata"] = {}
                     if "error_msg" not in data:
                         data["error_msg"] = None
+                    if "content_summary" not in data:
+                        data["content_summary"] = ""
+                    if "content_length" not in data:
+                        data["content_length"] = 0
+                    if "status" not in data:
+                        data["status"] = DocStatus.PENDING
+                    if "created_at" not in data:
+                        data["created_at"] = ""
+                    if "updated_at" not in data:
+                        data["updated_at"] = ""
+                    if "chunks_list" not in data or data.get("chunks_list") is None:
+                        data["chunks_list"] = []
 
                     doc_status = DocProcessingStatus(**data)
 

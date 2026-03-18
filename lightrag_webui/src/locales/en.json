@@ -93,6 +93,17 @@
       "tooltip": "Upload documents",
       "title": "Upload Documents",
       "description": "Drag and drop your documents here or click to browse.",
+      "ingestMode": {
+        "label": "Ingest mode",
+        "placeholder": "Select ingest mode",
+        "kg": "KG mode (vectors + knowledge graph)",
+        "naive": "Naive mode (vectors only, no knowledge graph)"
+      },
+      "chunking": {
+        "delimiterLabel": "Delimiter",
+        "customDelimiterPlaceholder": "Enter delimiter (e.g. \\n, \\n\\n, 。, .). Leave empty to use default chunking.",
+        "delimiterHint": "Optional. When set, text will be split only by this delimiter. When empty, no delimiter-based splitting is applied (use default chunking)."
+      },
       "single": {
         "uploading": "Uploading {{name}}: {{percent}}%",
         "success": "Upload Success:\n{{name}} uploaded successfully",

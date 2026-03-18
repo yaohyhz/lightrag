@@ -93,6 +93,17 @@
       "tooltip": "上传文档",
       "title": "上传文档",
       "description": "拖拽文件到此处或点击浏览",
+      "ingestMode": {
+        "label": "入库模式",
+        "placeholder": "请选择入库模式",
+        "kg": "KG 模式（向量 + 知识图谱）",
+        "naive": "Naive 模式（仅向量，不生成知识图谱）"
+      },
+      "chunking": {
+        "delimiterLabel": "分段标识符",
+        "customDelimiterPlaceholder": "请输入分段标识符（例如：\\n、\\n\\n、。 、.）。留空则不按分隔符分段（使用默认分段方式）。",
+        "delimiterHint": "可选。当填写时，只会按此分段标识符进行切分；留空则不使用分隔符切分，使用系统默认分段策略。"
+      },
       "single": {
         "uploading": "正在上传 {{name}}：{{percent}}%",
         "success": "上传成功：\n{{name}} 上传完成",

@@ -808,12 +808,31 @@ export const insertTexts = async (texts: string[]): Promise<DocActionResponse> =
   return response.data
 }
 
+export type UploadIngestMode = 'naive' | 'kg'
+
+export type UploadOptions = {
+  ingestMode?: UploadIngestMode
+  splitByCharacter?: string | null
+  splitByCharacterOnly?: boolean
+}
+
 export const uploadDocument = async (
   file: File,
+  options?: UploadOptions,
   onUploadProgress?: (percentCompleted: number) => void
 ): Promise<DocActionResponse> => {
   const formData = new FormData()
   formData.append('file', file)
+
+  const ingestMode: UploadIngestMode = options?.ingestMode ?? 'kg'
+  formData.append('ingest_mode', ingestMode)
+
+  if (options?.splitByCharacter != null && options.splitByCharacter !== '') {
+    formData.append('split_by_character', options.splitByCharacter)
+    if (options.splitByCharacterOnly) {
+      formData.append('split_by_character_only', 'true')
+    }
+  }
 
   const response = await axiosInstance.post('/documents/upload', formData, {
     headers: {
@@ -833,11 +852,12 @@ export const uploadDocument = async (
 
 export const batchUploadDocuments = async (
   files: File[],
+  options?: UploadOptions,
   onUploadProgress?: (fileName: string, percentCompleted: number) => void
 ): Promise<DocActionResponse[]> => {
   return await Promise.all(
     files.map(async (file) => {
-      return await uploadDocument(file, (percentCompleted) => {
+      return await uploadDocument(file, options, (percentCompleted) => {
         onUploadProgress?.(file.name, percentCompleted)
       })
     })
